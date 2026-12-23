@@ -1,12 +1,16 @@
 from datetime import datetime, timezone
+from os import getenv
+from secrets import compare_digest
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 app = FastAPI(
     title="UGW Core API",
     description="Control-plane API for Project Unlimited GPU Works.",
-    version="0.1.0",
+    version="0.2.0",
 )
 
 # Temporary development setting. Restrict this to the deployed frontend
@@ -15,9 +19,29 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+# Prototype storage: registrations are lost when the service restarts.
+workers = {}
+
+
+class WorkerRegistration(BaseModel):
+    worker_name: str = Field(min_length=1, max_length=80)
+    operating_system: str = Field(min_length=1, max_length=80)
+    architecture: str = Field(min_length=1, max_length=40)
+
+
+def require_registration_key(x_ugw_registration_key: str = Header(default="")):
+    expected_key = getenv("UGW_REGISTRATION_KEY")
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Worker registration is not configured yet.",
+        )
+    if not compare_digest(x_ugw_registration_key, expected_key):
+        raise HTTPException(status_code=401, detail="Invalid registration key.")
 
 
 @app.get("/")
@@ -37,3 +61,36 @@ def health():
         "service": "ugw-core",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@app.post("/api/workers/register", dependencies=[Depends(require_registration_key)])
+def register_worker(worker: WorkerRegistration):
+    worker_id = str(uuid4())
+    registered_at = datetime.now(timezone.utc).isoformat()
+    record = {
+        "worker_id": worker_id,
+        "worker_name": worker.worker_name,
+        "operating_system": worker.operating_system,
+        "architecture": worker.architecture,
+        "status": "online",
+        "registered_at": registered_at,
+        "last_seen": registered_at,
+    }
+    workers[worker_id] = record
+    return {"message": "Worker registered successfully.", "worker": record}
+
+
+@app.get("/api/workers", dependencies=[Depends(require_registration_key)])
+def list_workers():
+    return {"count": len(workers), "workers": list(workers.values())}
+
+
+@app.get(
+    "/api/workers/{worker_id}",
+    dependencies=[Depends(require_registration_key)],
+)
+def get_worker(worker_id: str):
+    worker = workers.get(worker_id)
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found.")
+    return worker
