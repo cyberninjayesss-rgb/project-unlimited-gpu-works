@@ -49,7 +49,7 @@ def require_registration_key(x_ugw_registration_key: str = Security(registration
             status_code=503,
             detail="Worker registration is not configured yet.",
         )
-    if not compare_digest(x_ugw_registration_key, expected_key):
+    if not x_ugw_registration_key or not compare_digest(x_ugw_registration_key, expected_key):
         raise HTTPException(status_code=401, detail="Invalid registration key.")
 
 
