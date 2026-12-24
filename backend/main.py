@@ -96,6 +96,31 @@ def list_workers():
     return {"count": len(workers), "workers": list(workers.values())}
 
 
+class WorkerHeartbeat(BaseModel):
+    cpu_percent: float | None = Field(default=None, ge=0, le=100)
+    ram_total_gb: float | None = Field(default=None, ge=0)
+    ram_available_gb: float | None = Field(default=None, ge=0)
+    gpu_name: str | None = Field(default=None, max_length=120)
+    gpu_vram_total_gb: float | None = Field(default=None, ge=0)
+    gpu_vram_available_gb: float | None = Field(default=None, ge=0)
+    current_task: str | None = Field(default=None, max_length=120)
+
+
+@app.post(
+    "/api/workers/{worker_id}/heartbeat",
+    dependencies=[Depends(require_registration_key)],
+)
+def worker_heartbeat(worker_id: str, heartbeat: WorkerHeartbeat):
+    worker = workers.get(worker_id)
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found.")
+
+    worker["last_seen"] = datetime.now(timezone.utc).isoformat()
+    worker["status"] = "online"
+    worker["resources"] = heartbeat.model_dump(exclude_none=True)
+    return {"message": "Heartbeat received.", "worker": worker}
+
+
 @app.get(
     "/api/workers/{worker_id}",
     dependencies=[Depends(require_registration_key)],
