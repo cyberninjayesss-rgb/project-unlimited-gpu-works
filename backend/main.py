@@ -3,7 +3,8 @@ from os import getenv
 from secrets import compare_digest
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Security
+from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -33,7 +34,15 @@ class WorkerRegistration(BaseModel):
     architecture: str = Field(min_length=1, max_length=40)
 
 
-def require_registration_key(x_ugw_registration_key: str = Header(default="")):
+registration_key_header = APIKeyHeader(
+    name="X-UGW-Registration-Key",
+    scheme_name="UGW Registration Key",
+    description="Enter the registration key configured in the Render environment. Do not share it.",
+    auto_error=False,
+)
+
+
+def require_registration_key(x_ugw_registration_key: str = Security(registration_key_header)):
     expected_key = getenv("UGW_REGISTRATION_KEY")
     if not expected_key:
         raise HTTPException(
